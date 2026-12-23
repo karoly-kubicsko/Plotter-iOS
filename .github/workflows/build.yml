@@ -1,10 +1,12 @@
 name: Build Plotter
 
-# Two jobs. "ui-tests" drives the app with real touches on an iPhone and an iPad simulator
-# (UITests/). "simulator" runs the math tests, builds the app with swiftc (build.sh), installs it in
-# an iPhone and an iPad simulator, launches it in the 2D and the 3D view and takes screenshots.
-# Nothing here needs an Apple Developer account: simulator builds are not signed for a device.
-# Does not publish a release.
+# "ui-tests" drives the app with real touches on an iPhone and an iPad simulator (UITests/).
+# "simulator" runs the math tests, builds the app with swiftc (build.sh), installs it in an iPhone and
+# an iPad simulator, launches it in the 2D and the 3D view and takes screenshots; it does so on iOS 27
+# and on iOS 26, the oldest version the app supports. "iphone" builds the app for real iPhones and
+# iPads and packs it as an .ipa, which is one of the run's artifacts.
+# Nothing here needs an Apple Developer account: whoever installs the .ipa signs it with their own
+# Apple Account (README, "On your own iPhone").
 
 on:
   push:
@@ -28,7 +30,7 @@ jobs:
   # Real touches (drag, pinch, tap, double tap) on an iPhone and an iPad simulator, with XCUITest.
   # The tests need an Xcode project; it is generated from project.yml and not committed.
   ui-tests:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -57,10 +59,16 @@ jobs:
           rts = [r for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["platform"] == "iOS"]
           rts.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
           print(rts[-1]["identifier"])')
-          UDID=$(xcrun simctl list devices available -j | RUNTIME="$RUNTIME" python3 -c '
+          # The iPhone is an iPhone 13 Pro: it is narrower than most newer models, so what fits on its
+          # screen fits on theirs.
+          if [[ "$FAMILY" == iPhone ]]; then
+            UDID=$(xcrun simctl create "iPhone 13 Pro" "iPhone 13 Pro" "$RUNTIME")
+          else
+            UDID=$(xcrun simctl list devices available -j | RUNTIME="$RUNTIME" python3 -c '
           import json, os, sys
           devices = json.load(sys.stdin)["devices"][os.environ["RUNTIME"]]
           print(next(d["udid"] for d in devices if d["name"].startswith(os.environ["FAMILY"])))')
+          fi
           echo "$FAMILY simulator $UDID ($RUNTIME)"
           mkdir -p build
           # Boot first and wait until it is ready: the first test's launch timed out on a
@@ -90,8 +98,15 @@ jobs:
           if-no-files-found: ignore
 
   simulator:
-    runs-on: macos-latest
+    name: simulator (iOS ${{ matrix.ios }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ios: 27, runner: xcode-27 }
+          - { ios: 26, runner: macos-26 }
     steps:
       - uses: actions/checkout@v5
 
@@ -112,8 +127,9 @@ jobs:
           find build/Plotter.app -print | sed 's|^build/||'
           plutil -p build/Plotter.app/Info.plist
 
-      # Boots a simulator of each device family, installs the app, launches it in the 2D
-      # view and takes a screenshot; the app has to still be running after a few seconds.
+      # Boots a simulator of each device family, installs the app, launches it in the 2D and in the
+      # 3D view and takes a screenshot of each; the app has to have drawn something and still be
+      # running then. The iPhone is the same as in the UI tests.
       - name: Run in the simulator and take screenshots
         run: |
           mkdir -p build/shots
@@ -123,11 +139,29 @@ jobs:
           rts.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
           print(rts[-1]["identifier"])')
           echo "runtime: $RUNTIME"
+          drawn() {  # whether the screenshot $1 shows more than one plain colour below the status bar
+            rm -f build/shot.bmp
+            sips -s format bmp "$1" --out build/shot.bmp > /dev/null && python3 -c '
+          import struct, sys
+          bmp = open(sys.argv[1], "rb").read()
+          start, (width, height), bits = struct.unpack_from("<I", bmp, 10)[0], struct.unpack_from("<ii", bmp, 18), struct.unpack_from("<H", bmp, 28)[0]
+          stride, size, rows = (width * bits + 31) // 32 * 4, bits // 8, abs(height)
+          colours = set()
+          for row in range(rows * 15 // 100, rows * 95 // 100, 5):   # from the top
+              line = start + stride * (rows - 1 - row if height > 0 else row)
+              colours.update(bmp[line + size * x:line + size * (x + 1)] for x in range(width // 20, width * 19 // 20, 3))
+          print(sys.argv[2], "shows", len(colours), "colours")
+          sys.exit(len(colours) < 10)' build/shot.bmp "$1"
+          }
           for family in iPhone iPad; do
-            UDID=$(xcrun simctl list devices available -j | RUNTIME="$RUNTIME" FAMILY="$family" python3 -c '
+            if [[ "$family" == iPhone ]]; then
+              UDID=$(xcrun simctl create "iPhone 13 Pro" "iPhone 13 Pro" "$RUNTIME")
+            else
+              UDID=$(xcrun simctl list devices available -j | RUNTIME="$RUNTIME" FAMILY="$family" python3 -c '
           import json, os, sys
           devices = json.load(sys.stdin)["devices"][os.environ["RUNTIME"]]
           print(next(d["udid"] for d in devices if d["name"].startswith(os.environ["FAMILY"])))')
+            fi
             echo "=== $family $UDID ==="
             xcrun simctl boot "$UDID"
             xcrun simctl bootstatus "$UDID" -b
@@ -156,13 +190,19 @@ jobs:
                 cat "build/shots/log-$name.txt"
                 kill "$LAUNCH" 2>/dev/null || true
               done
-              sleep 10   # let it draw
+              # The first launch after a boot can take a minute to draw; the screen is blank until then.
+              DRAWN=""
+              for _ in $(seq 1 30); do
+                sleep 3
+                xcrun simctl io "$UDID" screenshot "build/shots/$name.png"
+                if drawn "build/shots/$name.png"; then DRAWN=yes; break; fi
+              done
+              sleep 3   # until any animation is over
               xcrun simctl io "$UDID" screenshot "build/shots/$name.png"
-              ls -l "build/shots/$name.png"
               PID=$(running)
-              echo "app PID in the $name run: ${PID:-none}"
-              if [[ -z "$PID" ]]; then
-                echo "the app is not running; launch output:"
+              echo "app PID in the $name run: ${PID:-none}, drawn: ${DRAWN:-no}"
+              if [[ -z "$PID" || -z "$DRAWN" ]]; then
+                echo "::error::$name: the app is not running, or its screen stayed blank; launch output:"
                 cat "build/shots/log-$name.txt"
                 echo "crash reports:"
                 ls -lt ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i plotter | head -5 || true
@@ -182,13 +222,53 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Plotter-iOS-Simulator
+          name: Plotter-Simulator-iOS${{ matrix.ios }}
           path: build/Plotter-iOS-Simulator.zip
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Plotter-iOS-screenshots
+          name: Plotter-screenshots-iOS${{ matrix.ios }}
           path: build/shots/*.png
           if-no-files-found: ignore
+
+  # The app for real iPhones and iPads. There is no phone here to start it on, so the check looks for
+  # what would keep it from being installed or started on one.
+  iphone:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build the .ipa
+        run: |
+          xcodebuild -version
+          ./build.sh --iphone
+
+      - name: Check the .ipa
+        run: |
+          unzip -q build/Plotter-*.ipa -d build/check
+          APP=build/check/Payload/Plotter.app
+          find "$APP" -type f | sort
+          plutil -p "$APP/Info.plist"
+          xcrun vtool -show-build "$APP/Plotter"
+          otool -L "$APP/Plotter"
+
+          fail() { echo "::error::$1"; exit 1; }
+          PLATFORM=$(xcrun vtool -show-build "$APP/Plotter" | awk '$1 == "platform" {print $2}')
+          ARCHS=$(lipo -archs "$APP/Plotter")
+          FOREIGN=$(otool -L "$APP/Plotter" | awk 'NR > 1 && $1 !~ /^\/(System\/Library|usr\/lib)\// {print $1}')
+          [[ "$PLATFORM" == IOS ]] || fail "built for $PLATFORM, not for iPhones and iPads"
+          [[ "$ARCHS" == arm64 ]] || fail "built for $ARCHS, not for arm64"
+          [[ -z "$FOREIGN" ]] || fail "needs libraries that are not part of iOS: $FOREIGN"
+          [[ -x "$APP/Plotter" ]] || fail "the program in the .ipa is not executable"
+          codesign --verify --strict "$APP" || fail "the signature does not match the app"
+
+      # Not zipped again, so that it can be downloaded and opened on an iPhone. The artifact is called
+      # like the file.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/Plotter-*.ipa
+          archive: false
+          if-no-files-found: error
