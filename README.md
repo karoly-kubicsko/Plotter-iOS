@@ -21,19 +21,22 @@ Windows PC signs the app with your account and installs it.
 1. **Get the app.** Signed in to GitHub, open the newest successful run of
    [Build Plotter](https://github.com/karoly-kubicsko/Plotter-iOS/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess)
    and download `Plotter-<version>.ipa` from its **Artifacts**. It is for iPhones and iPads with
-   **iOS 26 or later**. (GitHub deletes artifacts after 90 days; `./build.sh --iphone` makes the
-   same file, see [Building](#building).)
-2. **Install it**, with the iPhone connected by USB, using one of these tools:
+   **iOS 26 or later**. GitHub deletes artifacts after 90 days; the owner of the repository can
+   make a new one with **Run workflow** on that page.
+2. **Install it.** Connect the iPhone to the computer by USB and use one of these tools:
    - [Sideloadly](https://sideloadly.io): drop the file on its window, enter your Apple Account and
      start.
    - [AltStore Classic](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos): it
-     puts an app called AltStore on the iPhone, which then opens the file (**My Apps**, **+**).
+     puts an app called AltStore on the iPhone. Do step 3 for it, then download the `.ipa` on the
+     iPhone itself and open it in AltStore (**My Apps**, **+**).
 3. **Allow it on the iPhone**, the first time only: trust your account under **Settings → General →
-   VPN & Device Management**, and switch on **Settings → Privacy & Security → Developer Mode**.
+   VPN & Device Management**, and switch on **Settings → Privacy & Security → Developer Mode**. The
+   iPhone restarts and then asks once more: tap **Enable** and enter the passcode.
 
 An app signed with a free account opens for 7 days; after that it has to be signed again. Both tools
-do that in the background as long as the computer can reach the iPhone, by USB or in the same Wi-Fi.
-Apple allows three such apps on an iPhone at a time.
+can do that in the background while they run on the computer, over USB or the same Wi-Fi. For Wi-Fi,
+first switch on **Show this iPhone when on Wi-Fi** in the Finder. Apple allows three such apps on an
+iPhone at a time, and AltStore counts as one.
 
 Neither tool is made by Apple. Both need your Apple Account's password, and both say that they send
 it only to Apple.

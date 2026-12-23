@@ -199,7 +199,11 @@ struct FunctionRow: View {
             get: { function.source },
             set: { text in
                 // A formula is one line, however often it wraps: Return ends the input.
-                if text.contains(where: \.isNewline) { isEditing = false }
+                if text.contains(where: \.isNewline) {
+                    isEditing = false
+                    // Return in the middle of a formula must not split it there; only pasted lines are joined.
+                    if text.filter({ !$0.isNewline }) == function.source { return }
+                }
                 document.setSource(function, text.split(whereSeparator: \.isNewline).joined(separator: " "))
             }
         ), axis: .vertical)

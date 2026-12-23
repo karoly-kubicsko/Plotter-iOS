@@ -18,6 +18,7 @@ on:
       - "UITests/**"
       - "project.yml"
       - "build.sh"
+      - ".github/simulator.sh"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
@@ -35,7 +36,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        family: [iPhone, iPad]
+        include:
+          # Narrower than most newer iPhones, so what fits on its screen fits on theirs.
+          - { family: iPhone, model: iPhone 13 Pro }
+          - { family: iPad, model: iPad Pro 13-inch (M5) }
     steps:
       - uses: actions/checkout@v5
 
@@ -52,24 +56,10 @@ jobs:
       - name: Run the touch-control UI tests on an ${{ matrix.family }} simulator
         env:
           FAMILY: ${{ matrix.family }}
+          MODEL: ${{ matrix.model }}
         run: |
           set -o pipefail
-          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c '
-          import json, sys
-          rts = [r for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["platform"] == "iOS"]
-          rts.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
-          print(rts[-1]["identifier"])')
-          # The iPhone is an iPhone 13 Pro: it is narrower than most newer models, so what fits on its
-          # screen fits on theirs.
-          if [[ "$FAMILY" == iPhone ]]; then
-            UDID=$(xcrun simctl create "iPhone 13 Pro" "iPhone 13 Pro" "$RUNTIME")
-          else
-            UDID=$(xcrun simctl list devices available -j | RUNTIME="$RUNTIME" python3 -c '
-          import json, os, sys
-          devices = json.load(sys.stdin)["devices"][os.environ["RUNTIME"]]
-          print(next(d["udid"] for d in devices if d["name"].startswith(os.environ["FAMILY"])))')
-          fi
-          echo "$FAMILY simulator $UDID ($RUNTIME)"
+          UDID=$(.github/simulator.sh "$MODEL")
           mkdir -p build
           # Boot first and wait until it is ready: the first test's launch timed out on a
           # simulator that was still starting up.
@@ -129,16 +119,10 @@ jobs:
 
       # Boots a simulator of each device family, installs the app, launches it in the 2D and in the
       # 3D view and takes a screenshot of each; the app has to have drawn something and still be
-      # running then. The iPhone is the same as in the UI tests.
+      # running then. The devices are the same as in the UI tests.
       - name: Run in the simulator and take screenshots
         run: |
           mkdir -p build/shots
-          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c '
-          import json, sys
-          rts = [r for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["platform"] == "iOS"]
-          rts.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
-          print(rts[-1]["identifier"])')
-          echo "runtime: $RUNTIME"
           drawn() {  # whether the screenshot $1 shows more than one plain colour below the status bar
             rm -f build/shot.bmp
             sips -s format bmp "$1" --out build/shot.bmp > /dev/null && python3 -c '
@@ -153,16 +137,10 @@ jobs:
           print(sys.argv[2], "shows", len(colours), "colours")
           sys.exit(len(colours) < 10)' build/shot.bmp "$1"
           }
-          for family in iPhone iPad; do
-            if [[ "$family" == iPhone ]]; then
-              UDID=$(xcrun simctl create "iPhone 13 Pro" "iPhone 13 Pro" "$RUNTIME")
-            else
-              UDID=$(xcrun simctl list devices available -j | RUNTIME="$RUNTIME" FAMILY="$family" python3 -c '
-          import json, os, sys
-          devices = json.load(sys.stdin)["devices"][os.environ["RUNTIME"]]
-          print(next(d["udid"] for d in devices if d["name"].startswith(os.environ["FAMILY"])))')
-            fi
-            echo "=== $family $UDID ==="
+          for model in "iPhone 13 Pro" "iPad Pro 13-inch (M5)"; do
+            family=${model%% *}
+            UDID=$(.github/simulator.sh "$model")
+            echo "=== $model $UDID ==="
             xcrun simctl boot "$UDID"
             xcrun simctl bootstatus "$UDID" -b
             xcrun simctl install "$UDID" build/Plotter.app
@@ -195,10 +173,11 @@ jobs:
               for _ in $(seq 1 30); do
                 sleep 3
                 xcrun simctl io "$UDID" screenshot "build/shots/$name.png"
+                drawn "build/shots/$name.png" || continue
+                sleep 3   # until any animation is over; the second picture is the one that is kept
+                xcrun simctl io "$UDID" screenshot "build/shots/$name.png"
                 if drawn "build/shots/$name.png"; then DRAWN=yes; break; fi
               done
-              sleep 3   # until any animation is over
-              xcrun simctl io "$UDID" screenshot "build/shots/$name.png"
               PID=$(running)
               echo "app PID in the $name run: ${PID:-none}, drawn: ${DRAWN:-no}"
               if [[ -z "$PID" || -z "$DRAWN" ]]; then

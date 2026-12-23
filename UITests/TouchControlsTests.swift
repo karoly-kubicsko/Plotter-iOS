@@ -196,8 +196,8 @@ final class TouchControlsTests: XCTestCase {
         showTheFunctionList(app)
         app.buttons["Add Function"].firstMatch.tap()
 
-        // The sample document has f, g and h; p is the next free name.
-        let field = app.descendants(matching: .any)["LaTeX source of p"].firstMatch
+        // The four sample functions use up f, g, h and p (the surface z = … does not show its p).
+        let field = app.descendants(matching: .any)["LaTeX source of q"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "a new function has a field")
         field.tap()
         field.typeText("x^2/5\n")
