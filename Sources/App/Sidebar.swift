@@ -4,6 +4,8 @@ import UIKit
 /// The sidebar: one row per function, each with a typeset preview and a LaTeX field.
 struct FunctionListView: View {
     let document: PlotDocument
+    /// Shows the graph, on a narrow screen (iPhone) where the list covers it; nil where both are visible.
+    let showGraph: (() -> Void)?
 
     var body: some View {
         List {
@@ -15,17 +17,28 @@ struct FunctionListView: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
-            Button {
-                withAnimation(.smooth) { document.addFunction() }
-            } label: {
-                Label("Add Function", systemImage: "plus")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 2)
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(.smooth) { document.addFunction() }
+                } label: {
+                    Label("Add Function", systemImage: "plus")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 2)
+                }
+                .buttonStyle(.glass)
+                .help("Add a function")
+                if let showGraph {
+                    Button {
+                        showGraph()
+                    } label: {
+                        Label("Graph", systemImage: "chart.xyaxis.line")
+                            .padding(.vertical, 2)
+                    }
+                    .buttonStyle(.glassProminent)
+                }
             }
-            .buttonStyle(.glass)
             .controlSize(.large)
             .padding(12)
-            .help("Add a function")
         }
         .toolbar {
             ToolbarItem {
@@ -116,6 +129,7 @@ struct FunctionRow: View {
                     document.setColor(function, index)
                     showsColors = false
                 }
+                .presentationCompactAdaptation(.popover)
             }
 
             preview
@@ -183,11 +197,17 @@ struct FunctionRow: View {
     private var sourceField: some View {
         TextField(placeholder, text: Binding(
             get: { function.source },
-            set: { document.setSource(function, $0) }
+            set: { text in
+                // A formula is one line, however often it wraps: Return ends the input.
+                if text.contains(where: \.isNewline) { isEditing = false }
+                document.setSource(function, text.split(whereSeparator: \.isNewline).joined(separator: " "))
+            }
         ), axis: .vertical)
         .font(.system(size: 12.5, design: .monospaced))
         .textFieldStyle(.plain)
         .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
+        .submitLabel(.done)
         .focused($isEditing)
         .lineLimit(1...6)
         .padding(.horizontal, 10)

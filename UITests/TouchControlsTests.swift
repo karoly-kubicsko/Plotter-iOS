@@ -1,7 +1,7 @@
 import UIKit
 import XCTest
 
-/// Drives the app with real touches (drag, pinch, tap, double tap) and checks what they did.
+/// Drives the app with real touches (drag, pinch, tap, double tap, typing) and checks what they did.
 /// The graphs describe their camera in their accessibility value when the app is launched with
 /// `-PlotterUITesting` (see Sources/App/UITesting.swift); the tests read it back.
 ///
@@ -149,22 +149,83 @@ final class TouchControlsTests: XCTestCase {
         }, "a double tap should animate back to the starting view \(before); now \(state(plot))")
     }
 
-    // MARK: Navigation
+    // MARK: Toolbar
 
-    func testBackButtonShowsTheFunctionListOnAnIPhone() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "the list is always visible on an iPad")
+    /// The other tests choose the graph with a launch argument; somebody using the app has the toolbar.
+    func testTheToolbarSwitchesBetweenTheGraphs() {
+        let app = launch(mode: "curve")
+        _ = graph(app, "plot2d")
+        for (segment, identifier) in [("3D", "plot3d"), ("2D", "plot2d"), ("3D", "plot3d")] {
+            app.segmentedControls.buttons[segment].firstMatch.tap()
+            let plot = graph(app, identifier)
+            // The graph that faded out must not leave the system's swipe back switched on.
+            drag(plot, from: CGVector(dx: 0.6, dy: 0.5), to: CGVector(dx: 0.9, dy: 0.5))
+        }
+    }
+
+    func testTheToolbarOffersTheCoordinatesAndTheViewOptions() {
+        let app = launch(mode: "surface")
+        _ = graph(app, "plot3d")
+        // Next to 2D and 3D on an iPad; an iPhone has no room for them there but in the options.
+        let spherical = app.segmentedControls.buttons["Spherical"].firstMatch
+        if !isPhone { XCTAssertTrue(spherical.exists, "the toolbar has the coordinates") }
+        app.buttons["View Options"].firstMatch.tap()
+        XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 10), "the options have a slider for the domain")
+        if isPhone { XCTAssertTrue(spherical.exists, "the options have the coordinates") }
+    }
+
+    // MARK: Function list
+
+    func testTheFunctionListAndTheGraphLeadToEachOtherOnAnIPhone() throws {
+        try XCTSkipUnless(isPhone, "an iPad shows the list and the graph side by side")
         let app = launch(mode: "curve")
         XCTAssertTrue(graph(app, "plot2d").exists, "an iPhone opens on the graph")
 
-        let back = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'back' OR identifier CONTAINS[c] 'back'"))
-            .firstMatch
-        XCTAssertTrue(back.waitForExistence(timeout: 10), "the graph has a back button")
-        back.tap()
-        XCTAssertTrue(app.buttons["Add Function"].firstMatch.waitForExistence(timeout: 10),
-                      "the back button shows the function list")
+        // Twice: the way back to the graph must not work the first time only.
+        for _ in 1...2 {
+            showTheFunctionList(app)
+            app.buttons["Graph"].firstMatch.tap()
+            let plot = graph(app, "plot2d")
+            drag(plot, from: CGVector(dx: 0.3, dy: 0.5), to: CGVector(dx: 0.8, dy: 0.5))
+        }
+    }
+
+    func testAFormulaTypedIntoTheListIsPlotted() {
+        let app = launch(mode: "curve")
+        _ = graph(app, "plot2d")
+        showTheFunctionList(app)
+        app.buttons["Add Function"].firstMatch.tap()
+
+        // The sample document has f, g and h; p is the next free name.
+        let field = app.descendants(matching: .any)["LaTeX source of p"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "a new function has a field")
+        field.tap()
+        field.typeText("x^2/5\n")
+        XCTAssertTrue(wait { field.value as? String == "x^2/5" },
+                      "Return should end the input without becoming part of the formula; \(field.value ?? "")")
+        XCTAssertTrue(wait { app.keyboards.count == 0 }, "Return should put the keyboard away")
+
+        if isPhone { app.buttons["Graph"].firstMatch.tap() }
+        let legend = NSPredicate(format: "label BEGINSWITH 'Legend' AND label CONTAINS 'x^2/5'")
+        XCTAssertTrue(app.descendants(matching: .any).matching(legend).firstMatch.waitForExistence(timeout: 10),
+                      "the legend of the graph should list the new function")
     }
 
     // MARK: Helpers
+
+    private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
+    /// An iPhone has the function list behind the graph's back button, an iPad next to the graph.
+    private func showTheFunctionList(_ app: XCUIApplication) {
+        let add = app.buttons["Add Function"].firstMatch
+        if !add.exists {
+            let back = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'back' OR identifier CONTAINS[c] 'back'"))
+                .firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 10), "the graph has a back button")
+            back.tap()
+        }
+        XCTAssertTrue(add.waitForExistence(timeout: 10), "the function list did not appear")
+    }
 
     private func launch(mode: String) -> XCUIApplication {
         let app = XCUIApplication()
