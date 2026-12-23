@@ -7,39 +7,48 @@ struct ContentView: View {
     /// On a narrow screen (iPhone) only one column fits: open on the graph, with the
     /// function list one tap away. Ignored where both columns are shown side by side.
     @State private var compactColumn: NavigationSplitViewColumn = .detail
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    private var isNarrow: Bool { widthClass == .compact }
 
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $compactColumn) {
-            FunctionListView(document: document)
+            FunctionListView(document: document, showGraph: isNarrow ? { compactColumn = .detail } : nil)
                 .navigationSplitViewColumnWidth(min: 290, ideal: 340, max: 480)
         } detail: {
+            // The toolbar belongs to the graph's column: iOS does not show one that is attached to
+            // the split view itself.
             PlotArea(document: document)
+                .toolbar { graphToolbar }
+                .navigationBarTitleDisplayMode(.inline)
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 12) {
-                    Picker("Graph", selection: $document.mode) {
-                        Text("2D").tag(PlotKind.curve)
-                        Text("3D").tag(PlotKind.surface)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 120)
-                    .help("Switch between the 2D graph and the 3D graph")
+    }
+
+    @ToolbarContentBuilder private var graphToolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            HStack(spacing: 12) {
+                Picker("Graph", selection: $document.mode) {
+                    Text("2D").tag(PlotKind.curve)
+                    Text("3D").tag(PlotKind.surface)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 120)
+                .help("Switch between the 2D graph and the 3D graph")
+                // An iPhone only has room for one of the two: there the view options have the other.
+                if !isNarrow {
                     CoordinatePicker(document: document)
                 }
-                // Room between the controls and the edge of the toolbar's glass background.
-                .padding(.horizontal, 10)
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showsOptions.toggle()
-                } label: {
-                    Label("View Options", systemImage: "slider.horizontal.3")
-                }
-                .help("View options")
-                .popover(isPresented: $showsOptions, arrowEdge: .bottom) {
-                    ViewOptions(document: document)
-                }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                showsOptions.toggle()
+            } label: {
+                Label("View Options", systemImage: "slider.horizontal.3")
+            }
+            .help("View options")
+            .popover(isPresented: $showsOptions, arrowEdge: .bottom) {
+                ViewOptions(document: document, showsCoordinates: isNarrow)
             }
         }
     }
@@ -67,6 +76,7 @@ private struct CoordinatePicker: View {
                 .accessibilityLabel("Coordinate definitions")
                 .popover(isPresented: $showsDefinitions, arrowEdge: .bottom) {
                     CoordinateDefinitions(system: document.mode == .curve ? .polar : .spherical)
+                        .presentationCompactAdaptation(.popover)
                 }
             }
         }
@@ -316,12 +326,19 @@ private struct ViewControls: View {
     }
 }
 
-/// Settings for the 3D surface.
+/// Settings for the 3D surface and for polar curves: a popover on an iPad, a sheet on an iPhone.
 private struct ViewOptions: View {
     @Bindable var document: PlotDocument
+    /// Whether the coordinates are chosen here because the toolbar has no room for them.
+    let showsCoordinates: Bool
 
     var body: some View {
         Form {
+            if showsCoordinates {
+                Section("Coordinates") {
+                    CoordinatePicker(document: document)
+                }
+            }
             Section("3D Surface") {
                 LabeledContent("Domain") {
                     HStack {
@@ -358,7 +375,9 @@ private struct ViewOptions: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 340)
-        .fixedSize(horizontal: false, vertical: true)
+        // The size of the popover; the sheet has a size of its own.
+        .frame(idealWidth: 360, idealHeight: 480)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }

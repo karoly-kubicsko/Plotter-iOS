@@ -12,6 +12,35 @@ This is the iOS app. It is a separate project from the Mac app
 ([Plotter-macOS](https://github.com/karoly-kubicsko/Plotter-macOS)): the two have
 their own repositories, bundle identifiers, versions and releases.
 
+## On your own iPhone
+
+Plotter is not in the App Store, and an iPhone only starts apps that are signed through an Apple
+Account. A free account is enough, and Xcode is not needed: a sideloading tool on a Mac or a
+Windows PC signs the app with your account and installs it.
+
+1. **Get the app.** Signed in to GitHub, open the newest successful run of
+   [Build Plotter](https://github.com/karoly-kubicsko/Plotter-iOS/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess)
+   and download `Plotter-<version>.ipa` from its **Artifacts**. It is for iPhones and iPads with
+   **iOS 26 or later**. GitHub deletes artifacts after 90 days; the owner of the repository can
+   make a new one with **Run workflow** on that page.
+2. **Install it.** Connect the iPhone to the computer by USB and use one of these tools:
+   - [Sideloadly](https://sideloadly.io): drop the file on its window, enter your Apple Account and
+     start.
+   - [AltStore Classic](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos): it
+     puts an app called AltStore on the iPhone. Do step 3 for it, then download the `.ipa` on the
+     iPhone itself and open it in AltStore (**My Apps**, **+**).
+3. **Allow it on the iPhone**, the first time only: trust your account under **Settings → General →
+   VPN & Device Management**, and switch on **Settings → Privacy & Security → Developer Mode**. The
+   iPhone restarts and then asks once more: tap **Enable** and enter the passcode.
+
+An app signed with a free account opens for 7 days; after that it has to be signed again. Both tools
+can do that in the background while they run on the computer, over USB or the same Wi-Fi. For Wi-Fi,
+first switch on **Show this iPhone when on Wi-Fi** in the Finder. Apple allows three such apps on an
+iPhone at a time, and AltStore counts as one.
+
+Neither tool is made by Apple. Both need your Apple Account's password, and both say that they send
+it only to Apple.
+
 ## Using the app
 
 | Action | 2D graph | 3D graph |
@@ -21,9 +50,11 @@ their own repositories, bundle identifiers, versions and releases.
 | Reset the view | double-tap, or the reset button | double-tap, or the reset button |
 | Read a value | tap a curve | — |
 
-- On an iPhone the app opens on the graph; the back button shows the function list.
-  On an iPad the list and the graph are side by side.
-- The plus button adds a function. The eye button hides a function; the coloured dot
+- On an iPhone the app opens on the graph; the back button shows the function list, and the
+  **Graph** button there leads back. On an iPad the list and the graph are side by side.
+- The **2D / 3D** switch above the graph changes between the two graphs. Typing a surface or a
+  curve switches by itself.
+- The plus button adds a function; Return ends the typing. The eye button hides a function; the coloured dot
   changes its colour; touch and hold a row to duplicate it, copy its LaTeX or delete it.
 - Any letter other than x, y (and t, θ) is a **parameter** and gets a slider,
   e.g. `a\sin(kx)`.
@@ -50,9 +81,9 @@ their own repositories, bundle identifiers, versions and releases.
 The variables of a formula decide its coordinates: a formula in **x** is a curve
 y(x) and one in **x, y** a surface z(x, y); a formula in **θ** alone is a polar curve
 r(θ) and one with **φ** a spherical surface r(θ, φ). They are shown with their
-coordinates, e.g. *r(θ) = 1 + cos θ*. The toolbar's segmented control next to
-2D / 3D chooses the view: a Cartesian or **polar** grid in 2D, and a Cartesian or
-true-scale **spherical** box in 3D; the input field then suggests an example in
+coordinates, e.g. *r(θ) = 1 + cos θ*. The segmented control next to
+2D / 3D (on an iPhone: in the options) chooses the view: a Cartesian or **polar** grid in 2D,
+and a Cartesian or true-scale **spherical** box in 3D; the input field then suggests an example in
 those coordinates, and the info button beside it defines r, θ and φ.
 
 | Input | Meaning |
@@ -128,7 +159,7 @@ plot `\Re(…)`, `\Im(…)` or `|…|` of a complex expression.
 
 ## Building
 
-Requirements: **macOS 26** with **Xcode 26** (for the iOS 26 SDK and the Simulator). No
+Requirements: a Mac with **Xcode 26 or later** (for the iOS SDK and the Simulator). No
 Xcode project is needed: the app is compiled with `swiftc`.
 
 ```sh
@@ -138,6 +169,8 @@ cd Plotter-iOS
 xcrun simctl boot "iPhone 17"          # any available iPhone or iPad simulator
 xcrun simctl install booted build/Plotter.app
 xcrun simctl launch booted io.github.karoly-kubicsko.plotter-ios
+
+./build.sh --iphone  # builds build/Plotter-<version>.ipa for real iPhones and iPads
 ```
 
 You do not need a Mac of your own for this: the same steps run in CI (below).
@@ -155,14 +188,18 @@ xcodebuild test -project Plotter.xcodeproj -scheme Plotter \
 
 ## CI
 
-`.github/workflows/build.yml` runs on GitHub-hosted macOS runners for every push. One job runs
-the touch-control UI tests on an iPhone and on an iPad simulator. Another runs the math
-tests, the build, then the app is installed in an iPhone and an iPad simulator, launched in
-the 2D and in the 3D view, and screenshotted. The Simulator build is in the run's artifacts
-as **Plotter-iOS-Simulator**, the screenshots as **Plotter-iOS-screenshots**.
-None of this needs an Apple Developer account. Running on a physical iPhone, TestFlight and
-the App Store do: they need the paid Apple Developer Program and a signed build, which this
-project does not produce yet.
+`.github/workflows/build.yml` runs on GitHub-hosted Macs for every push that changes the app:
+
+- **ui-tests** runs the UI tests on an iPhone 13 Pro and on an iPad simulator with iOS 27.
+- **simulator** runs the math tests and builds the app, then installs it in an iPhone and an iPad
+  simulator, launches it in the 2D and in the 3D view, and takes screenshots. It does so on
+  iOS 27 and on iOS 26 (artifacts **Plotter-Simulator-iOS…** and **Plotter-screenshots-iOS…**).
+- **iphone** builds the `.ipa` for real iPhones and iPads (artifact `Plotter-<version>.ipa`) and checks
+  it for what would keep it from being installed or started. It is not started there: a GitHub Mac
+  has no iPhone.
+
+None of this needs an Apple Developer account. TestFlight and the App Store do: they need the paid
+Apple Developer Program.
 
 ## Versions
 
@@ -185,9 +222,9 @@ project does not produce yet.
 | `Sources/App/Surface3D.swift`, `Plot3DView.swift` | 3D graph (Metal): lit surface mesh, colormaps, mesh lines, labelled box, orbit camera with inertia; the UIKit view with its touch gestures |
 | `Sources/App/Sidebar.swift`, `ContentView.swift`, `Model.swift`, `PlotterApp.swift` | function list, navigation, toolbar, glass overlays, state and persistence |
 | `Tests/main.swift` | about 230 checks of the parser, the real and complex evaluators, samplers and labels (`./build.sh --test`) |
-| `UITests/TouchControlsTests.swift`, `project.yml`, `Sources/App/UITesting.swift` | XCUITests that drag, pinch, tap and double-tap the 2D and 3D graphs and read the camera back from the graphs' accessibility value (only when launched with `-PlotterUITesting`); the XcodeGen description of the project they run in |
+| `UITests/TouchControlsTests.swift`, `project.yml`, `Sources/App/UITesting.swift` | XCUITests that drag, pinch, tap and double-tap the 2D and 3D graphs, use the toolbar and type a formula, and read the camera back from the graphs' accessibility value (only when launched with `-PlotterUITesting`); the XcodeGen description of the project they run in |
 | `Icon/make_icon.py` | regenerates the icon artwork (needs Pillow and NumPy) |
-| `build.sh` | runs the tests (`--test`), compiles the app for the Simulator, compiles the icon, assembles and ad-hoc signs `Plotter.app` |
-| `.github/workflows/build.yml` | CI: tests, build, launch in an iPhone and an iPad simulator in 2D and 3D, screenshots |
+| `build.sh` | runs the tests (`--test`), compiles the app for the Simulator or for real devices (`--iphone`), compiles the icon, assembles and ad-hoc signs `Plotter.app`; packs the `.ipa` |
+| `.github/workflows/build.yml` | CI: tests, build, launch in an iPhone and an iPad simulator in 2D and 3D, screenshots; the `.ipa` |
 
 The math engine (`Sources/Math`) uses only Foundation.

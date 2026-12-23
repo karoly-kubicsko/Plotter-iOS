@@ -7,22 +7,28 @@ import UIKit
 /// go back.
 @MainActor
 final class BackSwipeSuppressor {
-    private weak var suppressed: UIGestureRecognizer?
+    private var suppressed: UIGestureRecognizer?
+    /// The graphs on screen that hold a gesture off: two for a moment, when one graph fades into the
+    /// other. The gesture comes back once the last of them has left.
+    private static let holders = NSCountedSet()
 
     /// Call when the view enters a window, and again after layout (the navigation controller
     /// may not be in place yet the first time).
     func suppress(from view: UIView) {
         guard suppressed == nil, view.window != nil,
-              let gesture = Self.navigationController(of: view)?.interactiveContentPopGestureRecognizer,
-              gesture.isEnabled else { return }
+              let gesture = Self.navigationController(of: view)?.interactiveContentPopGestureRecognizer
+        else { return }
         gesture.isEnabled = false
+        Self.holders.add(gesture)
         suppressed = gesture
     }
 
     /// Call when the view leaves the window.
     func restore() {
-        suppressed?.isEnabled = true
+        guard let gesture = suppressed else { return }
         suppressed = nil
+        Self.holders.remove(gesture)
+        if !Self.holders.contains(gesture) { gesture.isEnabled = true }
     }
 
     private static func navigationController(of view: UIView) -> UINavigationController? {
